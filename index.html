@@ -1098,11 +1098,63 @@ function greetLine(){
   const g = tr(hr<12?"morning":hr<18?"afternoon":"evening");
   return tr("greetFit",{g: meP()?.name ? `${g}, ${meP().name}` : g, t:deg(w.hi), c:lc(w.cond[L()])});
 }
+/* ---- Three.js 3D avatar builder ---- */
+const _3dR = {};
+function _stop3d(id){ const r=_3dR[id]; if(r){ cancelAnimationFrame(r.a); try{r.rdr.dispose();}catch(e){} delete _3dR[id]; } }
+function _build3d(canvasId, P, w, h){
+  if(!window.THREE) return;
+  const cv = document.getElementById(canvasId); if(!cv) return;
+  _stop3d(canvasId);
+  const rdr = new THREE.WebGLRenderer({canvas:cv, antialias:true, alpha:true});
+  rdr.setSize(w,h); rdr.setPixelRatio(Math.min(devicePixelRatio,2)); rdr.setClearColor(0,0);
+  const scene = new THREE.Scene();
+  const cam = new THREE.PerspectiveCamera(42, w/h, 0.1, 100);
+  cam.position.set(0, 0.1, 5);
+  scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(3,5,4); scene.add(dl);
+  scene.add(Object.assign(new THREE.DirectionalLight(0xFF8DB6, 0.25), {position: new THREE.Vector3(-3,0,-2)}));
+  const bt = (P&&P.bodyType)||'average';
+  const BS = {slim:{sw:.50,hw:.48,tw:.48},average:{sw:.62,hw:.58,tw:.58},athletic:{sw:.74,hw:.58,tw:.64},broad:{sw:.86,hw:.74,tw:.74}};
+  const s = BS[bt]||BS.average;
+  const sk = P&&P.skin!=null?[0xF3D5BC,0xE2B08C,0xC68E6A,0x9C6644,0x6B4430][P.skin]:0xE2B08C;
+  const hc = P&&P.hairC!=null?[0x1E1A1F,0x4A2E1F,0x8A5A3B,0xD9B36C,0xB4532E][P.hairC]:0x1E1A1F;
+  const M=(g,c)=>new THREE.Mesh(g,new THREE.MeshLambertMaterial({color:c}));
+  const gr = new THREE.Group();
+  // body parts
+  const head=M(new THREE.SphereGeometry(.22,24,24),sk); head.position.y=1.72;
+  const hairM=M(new THREE.SphereGeometry(.235,24,12,0,Math.PI*2,0,Math.PI/1.9),hc); hairM.position.y=1.72;
+  const eyeM=new THREE.MeshLambertMaterial({color:0x111111});
+  const lEye=new THREE.Mesh(new THREE.SphereGeometry(.03,8,8),eyeM); lEye.position.set(-.08,1.74,.21);
+  const rEye=new THREE.Mesh(new THREE.SphereGeometry(.03,8,8),eyeM); rEye.position.set(.08,1.74,.21);
+  const neck=M(new THREE.CylinderGeometry(.09,.09,.15,12),sk); neck.position.y=1.52;
+  const torso=M(new THREE.BoxGeometry(s.sw,.70,s.tw),0x7c3aed); torso.position.y=1.06;
+  const waist=M(new THREE.CylinderGeometry(s.hw*.46,s.hw*.50,.18,16),0x1e3a5f); waist.position.y=.65;
+  const hips=M(new THREE.BoxGeometry(s.hw,.28,s.tw*.88),0x1e3a5f); hips.position.y=.52;
+  const mkLeg=xp=>{ const th=M(new THREE.CylinderGeometry(.14,.11,.9,12),0x1e3a5f); th.position.set(xp,0,0); const cl=M(new THREE.CylinderGeometry(.11,.09,.80,12),0x1e3a5f); cl.position.set(xp,-.86,0); const ft=M(new THREE.BoxGeometry(.17,.09,.30),0x1a1a1a); ft.position.set(xp,-1.30,.05); return[th,cl,ft]; };
+  const mkArm=xp=>{ const up=M(new THREE.CylinderGeometry(.08,.07,.65,12),0x7c3aed); up.position.set(xp*(s.sw/2+.1),1.1,0); up.rotation.z=-xp*.12; const fo=M(new THREE.CylinderGeometry(.07,.06,.55,12),sk); fo.position.set(xp*(s.sw/2+.14),.56,0); fo.rotation.z=-xp*.18; return[up,fo]; };
+  [head,hairM,lEye,rEye,neck,torso,waist,hips,...mkLeg(-s.hw*.27),...mkLeg(s.hw*.27),...mkArm(-1),...mkArm(1)].forEach(m=>gr.add(m));
+  if(P&&P.photo){ try{ const tex=new THREE.TextureLoader().load(P.photo); gr.add(Object.assign(new THREE.Mesh(new THREE.PlaneGeometry(.32,.32),new THREE.MeshLambertMaterial({map:tex,transparent:true})),{position:new THREE.Vector3(0,1.72,.23)})); }catch(e){} }
+  gr.position.y=-.9; scene.add(gr);
+  let ang=0,aId; const loop=()=>{ aId=requestAnimationFrame(loop); ang+=.008; gr.rotation.y=Math.sin(ang)*.3; rdr.render(scene,cam); }; loop();
+  _3dR[canvasId]={rdr,a:aId};
+}
+
 function renderAvatar(anim){
   const box = $("#avatarBox"); if(!box || !current) return;
-  box.innerHTML = avatarSVG(current.slots);
-  if(anim) box.firstElementChild.classList.add("swap");
-  $("#greetText").textContent = greetLine();
+  const P = meP();
+  if(window.THREE && !P.body){
+    // 3D mannequin path (no real photo set)
+    if(!box.querySelector('#_av3cv')){
+      _stop3d('_av3cv');
+      box.innerHTML = '<div style="display:grid;place-items:center;width:100%;max-width:190px;height:290px;border-radius:20px;overflow:hidden;background:linear-gradient(160deg,rgba(255,141,182,.18),transparent 60%);"><canvas id="_av3cv" style="width:190px;height:290px"></canvas></div>';
+    }
+    _build3d('_av3cv', P, 190, 290);
+  } else {
+    _stop3d('_av3cv');
+    box.innerHTML = avatarSVG(current.slots);
+    if(anim) box.firstElementChild?.classList.add("swap");
+  }
+  if($("#greetText")) $("#greetText").textContent = greetLine();
 }
 function openSwap(k){
   const cur = current.slots[k];
@@ -1161,7 +1213,18 @@ function openStudio(id){
 }
 function renderStudio(){
   const p = ep(); if(!p) return;
-  $("#studioPreview").innerHTML = avatarSVG(current.slots, p);
+  // 3D preview in studio (or real photo)
+  const prevBox = $("#studioPreview");
+  if(window.THREE && !p.body){
+    if(!prevBox.querySelector('#_st3cv')){
+      _stop3d('_st3cv');
+      prevBox.innerHTML = '<canvas id="_st3cv" style="width:100%;height:260px;border-radius:16px;display:block"></canvas>';
+    }
+    _build3d('_st3cv', p, 220, 260);
+  } else {
+    _stop3d('_st3cv');
+    prevBox.innerHTML = avatarSVG(current.slots, p);
+  }
   $("#removePhoto").hidden = !p.photo;
   $("#removeBody").hidden = !p.body;
   const bp = $("#bodyPrev"); bp.hidden = !p.body; if(p.body) bp.src = p.body;
@@ -1169,6 +1232,10 @@ function renderStudio(){
   $("#pSkin").innerHTML = SKINS.map((c,i)=>`<button type="button" data-pskin="${i}" aria-pressed="${(p.skin??2)===i}" style="background:${c}" aria-label="${tr("s_skin")} ${i+1}"></button>`).join("");
   $("#pHair").innerHTML = HAIRS.map(h=>`<button class="chip" type="button" data-phair="${h}" aria-pressed="${p.hair===h}">${tr("h_"+h)}</button>`).join("");
   $("#pHairC").innerHTML = HAIRC.map((c,i)=>`<button type="button" data-phairc="${i}" aria-pressed="${(p.hairC??0)===i}" style="background:${c}" aria-label="${tr("hairColor")} ${i+1}"></button>`).join("");
+  // Height + body type
+  const BT_TYPES=['slim','average','athletic','broad'], BT_LBL=['Slim','Average','Athletic','Broad'];
+  const ph=$("#pHeight"); if(ph) ph.value=p.height||'';
+  const pbt=$("#pBodyType"); if(pbt) pbt.innerHTML=BT_TYPES.map((t,i)=>`<button class="btype" type="button" data-bodytype="${t}" aria-pressed="${(p.bodyType||'average')===t}">${BT_LBL[i]}</button>`).join('');
 }
 function afterStudio(){ save(); renderStudio(); renderPeople(); renderClock(); renderAvatar(false); if(screen==="settings") renderSettings(); }
 function nearestSkin(r,g,b){
@@ -1678,9 +1745,18 @@ async function handleFile(file){
   const x = c.getContext("2d");
   x.drawImage(im,(im.width-side)/2,(im.height-side)/2,side,side,0,0,N,N);
   scanPhoto = c.toDataURL("image/jpeg",.78);
-  const px = x.getImageData(N*.25,N*.25,N*.5,N*.5).data; let r=0,g=0,b=0,n=0;
-  for(let k=0;k<px.length;k+=16){ const R=px[k],G=px[k+1],B=px[k+2]; if(R>235&&G>235&&B>235) continue; r+=R;g+=G;b+=B;n++; }
-  const guessColor = n ? nearestColor(r/n,g/n,b/n) : "White";
+  // Sample whole image, skip near-white backgrounds, weight saturated pixels
+  const px = x.getImageData(0,0,N,N).data; let r=0,g=0,b=0,n=0,fr=0,fg=0,fb=0,fn=0;
+  for(let k=0;k<px.length;k+=8){
+    const R=px[k],G=px[k+1],B=px[k+2];
+    if(R>210&&G>210&&B>210) continue; // skip white/near-white product backgrounds
+    fr+=R; fg+=G; fb+=B; fn++; // fallback accumulator (all non-white)
+    const sat=Math.max(R,G,B)-Math.min(R,G,B);
+    if(sat<25) continue; // skip greys/neutrals for primary accumulator
+    const w=1+sat/128; r+=R*w; g+=G*w; b+=B*w; n+=w;
+  }
+  // Use saturated-weighted avg; fall back to all-non-white avg; fall back to White
+  const guessColor = n>0 ? nearestColor(r/n,g/n,b/n) : (fn>0 ? nearestColor(fr/fn,fg/fb,fb/fn) : "White");
   scanBlob = await new Promise(res=>c.toBlob(res,"image/jpeg",.85));
   URL.revokeObjectURL(u);
   const img = document.createElement("img"); img.src = scanPhoto; img.alt = ""; dz.appendChild(img);
@@ -1688,7 +1764,17 @@ async function handleFile(file){
   $("#scanStatus").textContent = tr("reading");
   // quick guess from the photo's shape: tall = pants, wide = shoes, else a top
   const ratio = im.height / im.width;
-  const [gType, gSub, gWarm] = ratio>1.35 ? ["bottom","pants",2] : ratio<0.75 ? ["shoes","sneaker",2] : ["top","tee",1];
+  // Improved shape heuristic: very tall=pants, very wide=shoes, near-square=top or acc
+  let gType,gSub,gWarm;
+  if(ratio>1.65){ gType="bottom"; gSub="pants"; gWarm=2; }
+  else if(ratio<0.65){ gType="shoes"; gSub="sneaker"; gWarm=2; }
+  else if(ratio>=0.80&&ratio<=1.25){
+    // Near-square product photo — likely a folded top, hat or accessory
+    // If image is small or round crop, guess acc/cap; otherwise top
+    gType="top"; gSub="tee"; gWarm=1;
+  } else {
+    gType="top"; gSub="tee"; gWarm=1;
+  }
   tag = {name:`${guessColor} ${SUB_LBL[gSub][0].toLowerCase()}`,nameEs:`${SUB_LBL[gSub][1].split(" /")[0]} ${COLOR_ES[guessColor].toLowerCase()}`,type:gType,sub:gSub,color:guessColor,style:["casual"],warmth:gWarm,rain:false,season:null};
   let ai = false;
   if(sampleFn && canImages){
@@ -1803,6 +1889,7 @@ document.addEventListener("click", e=>{
   else if(d.pskin!==undefined){ ep().skin = +d.pskin; afterStudio(); }
   else if(d.phair){ ep().hair = d.phair; afterStudio(); }
   else if(d.phairc!==undefined){ ep().hairC = +d.phairc; afterStudio(); }
+  else if(d.bodytype){ const p=ep(); if(p){ p.bodyType=d.bodytype; afterStudio(); } }
   else if(t.id==="setWake"){ toggleWake(); renderSettings(); }
   else if(d.skin!==undefined){ S.settings.skin = +d.skin; save(); renderSettings(); renderAvatar(true); }
   else if(d.item){ openItem(d.item); }
@@ -1842,6 +1929,7 @@ document.addEventListener("input", e=>{
   if(e.target.id==="setName"){ S.settings.name = e.target.value.trim().slice(0,24); save(); renderClock(); }
   if(e.target.id==="setCity"){ S.settings.city = e.target.value.trim().slice(0,32); save(); renderWeather(); }
   if(e.target.id==="pName" && ep()){ ep().name = e.target.value.trim().slice(0,20) || "?"; save(); renderPeople(); renderClock(); renderAvatar(false); }
+  if(e.target.id==="pHeight" && ep()){ ep().height = e.target.value.trim(); save(); }
   if(e.target.id==="cZoom"){ crop.size = +e.target.value; drawCrop(); }
   if(e.target.id==="cX"){ crop.cx = +e.target.value; drawCrop(); }
   if(e.target.id==="cY"){ crop.cy = +e.target.value; drawCrop(); }
@@ -1889,221 +1977,7 @@ setInterval(renderClock, 15000);
 setInterval(()=>{ if(screen==="drops") renderDrops(); }, 30000);
 (async()=>{ try{ await navigator.wakeLock?.request("screen"); }catch(e){} })();
 
-/* ================= 3D AVATAR ENGINE ================= */
-const BODY_TYPES = ["slim","average","athletic","broad"];
-const BODY_LABELS = ["Slim","Average","Athletic","Broad"];
-const BODY_SCALE = {
-  slim:    {sw:.52, hw:.50, tw:.50, chest:.16},
-  average: {sw:.62, hw:.58, tw:.58, chest:.20},
-  athletic:{sw:.72, hw:.58, tw:.62, chest:.24},
-  broad:   {sw:.82, hw:.72, tw:.72, chest:.28}
-};
-
-const _3dScenes = {};
-
-function build3DAvatar(canvasId, person, w, h){
-  if(!window.THREE){ return; }
-  const canvas = document.getElementById(canvasId);
-  if(!canvas) return;
-  if(_3dScenes[canvasId]) { try{ _3dScenes[canvasId].renderer.dispose(); }catch(e){} }
-
-  const renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:true});
-  renderer.setSize(w, h); renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
-  renderer.setClearColor(0x000000, 0);
-
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(42, w/h, 0.1, 100);
-  camera.position.set(0, 0.1, 5);
-
-  scene.add(new THREE.AmbientLight(0xffffff, 0.65));
-  const dl = new THREE.DirectionalLight(0xffffff, 0.9);
-  dl.position.set(3, 5, 4); scene.add(dl);
-  const fill = new THREE.DirectionalLight(0xFF8DB6, 0.3);
-  fill.position.set(-3, 0, -2); scene.add(fill);
-
-  const bt = (person && person.bodyType) || 'average';
-  const s = BODY_SCALE[bt] || BODY_SCALE.average;
-  const sk = person && person.skin !== undefined ? [0xF3D5BC,0xE2B08C,0xC68E6A,0x9C6644,0x6B4430][person.skin] : 0xE2B08C;
-  const hc = person && person.hairC !== undefined ? [0x1E1A1F,0x4A2E1F,0x8A5A3B,0xD9B36C,0xB4532E][person.hairC] : 0x1E1A1F;
-
-  const M = (geo, col) => new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color:col}));
-  const g = new THREE.Group();
-
-  // Head
-  const head = M(new THREE.SphereGeometry(0.22,24,24), sk);
-  head.position.y = 1.72;
-
-  // Hair
-  const hair = M(new THREE.SphereGeometry(0.235,24,12,0,Math.PI*2,0,Math.PI/1.9), hc);
-  hair.position.y = 1.72;
-
-  // Eyes
-  const eyeM = new THREE.MeshLambertMaterial({color:0x111111});
-  const lEye = new THREE.Mesh(new THREE.SphereGeometry(0.03,8,8), eyeM);
-  lEye.position.set(-0.08, 1.74, 0.21);
-  const rEye = new THREE.Mesh(new THREE.SphereGeometry(0.03,8,8), eyeM);
-  rEye.position.set(0.08, 1.74, 0.21);
-
-  // Neck
-  const neck = M(new THREE.CylinderGeometry(0.09,0.09,0.15,12), sk);
-  neck.position.y = 1.52;
-
-  // Torso
-  const torso = M(new THREE.BoxGeometry(s.sw, 0.70, s.tw), 0x7c3aed);
-  torso.position.y = 1.06;
-  const chest = M(new THREE.BoxGeometry(s.chest, 0.10, 0.04), 0xa855f7);
-  chest.position.set(0, 1.22, s.tw/2+0.01);
-
-  // Waist / hips
-  const waist = M(new THREE.CylinderGeometry(s.hw*0.46, s.hw*0.50, 0.18, 16), 0x1e3a5f);
-  waist.position.y = 0.65;
-  const hips = M(new THREE.BoxGeometry(s.hw, 0.28, s.tw*0.88), 0x1e3a5f);
-  hips.position.y = 0.52;
-
-  // Legs
-  const mk = (xp) => {
-    const thigh = M(new THREE.CylinderGeometry(0.14, 0.11, 0.9, 12), 0x1e3a5f);
-    thigh.position.set(xp, 0, 0);
-    const calf = M(new THREE.CylinderGeometry(0.11, 0.09, 0.80, 12), 0x1e3a5f);
-    calf.position.set(xp, -0.86, 0);
-    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.09, 0.30), new THREE.MeshLambertMaterial({color:0x1a1a1a}));
-    foot.position.set(xp, -1.30, 0.05);
-    return [thigh, calf, foot];
-  };
-  const lLeg = mk(-s.hw*0.27), rLeg = mk(s.hw*0.27);
-
-  // Arms
-  const mkArm = (xp) => {
-    const upper = M(new THREE.CylinderGeometry(0.08, 0.07, 0.65, 12), 0x7c3aed);
-    upper.position.set(xp*(s.sw/2+0.1), 1.1, 0);
-    upper.rotation.z = -xp * 0.12;
-    const fore = M(new THREE.CylinderGeometry(0.07, 0.06, 0.55, 12), sk);
-    fore.position.set(xp*(s.sw/2+0.14), 0.56, 0);
-    fore.rotation.z = -xp * 0.18;
-    return [upper, fore];
-  };
-  const lArm = mkArm(-1), rArm = mkArm(1);
-
-  [head, hair, lEye, rEye, neck, torso, chest, waist, hips,
-   ...lLeg, ...rLeg, ...lArm, ...rArm].forEach(m=>g.add(m));
-
-  // Face photo texture
-  if(person && person.photo){
-    try{
-      const tex = new THREE.TextureLoader().load(person.photo);
-      const faceM = new THREE.Mesh(new THREE.PlaneGeometry(0.32,0.32), new THREE.MeshLambertMaterial({map:tex,transparent:true}));
-      faceM.position.set(0, 1.72, 0.23);
-      g.add(faceM);
-    }catch(e){}
-  }
-
-  g.position.y = -0.9;
-  scene.add(g);
-
-  let angle = 0, animId;
-  function loop(){
-    animId = requestAnimationFrame(loop);
-    angle += 0.008;
-    g.rotation.y = Math.sin(angle) * 0.3;
-    renderer.render(scene, camera);
-  }
-  loop();
-  _3dScenes[canvasId] = {renderer, animId};
-}
-
-function stop3D(canvasId){
-  const sc = _3dScenes[canvasId];
-  if(sc){ cancelAnimationFrame(sc.animId); try{ sc.renderer.dispose(); }catch(e){} delete _3dScenes[canvasId]; }
-}
-
-function render3DAvatar(){
-  const P = meP();
-  const box = $('#avatarBox'); if(!box) return;
-  // Inject 3D canvas into avbox if Three.js available
-  if(window.THREE){
-    box.innerHTML = `<div class="av3d-box" id="av3dMain"><canvas id="av3dCanvas"></canvas><span class="av3d-spin">3D</span></div>`;
-    setTimeout(()=>build3DAvatar('av3dCanvas', P, 190, 290), 50);
-    // Also keep greet text in bubble
-    const gt = $('#greetText'); if(gt) gt.textContent = greetLine();
-  } else {
-    // Fallback to SVG avatar (original behaviour kept intact)
-    box.innerHTML = current ? avatarSVG(current.slots) : '';
-  }
-}
-
-// Override renderAvatar to also show 3D
-const _origRenderAvatar = renderAvatar;
-function renderAvatar(anim){
-  _origRenderAvatar(anim);
-  // After SVG render, replace avbox content with 3D
-  stop3D('av3dCanvas');
-  render3DAvatar();
-}
-
-// Re-render after studio changes
-function afterStudio3D(){
-  stop3D('av3dCanvas');
-  render3DAvatar();
-}
-
-/* ---- Body type + height in Avatar Studio ---- */
-const STUDIO_OV = document.getElementById('studioOv');
-
-function renderBodyTypeUI(){
-  const p = S.people.find(x=>x.id===editId); if(!p) return;
-  const h = document.getElementById('pHeight');
-  if(h) h.value = p.height||'';
-  const bt = document.getElementById('pBodyType');
-  if(bt) bt.innerHTML = BODY_TYPES.map((t,i)=>`<button class="btype" type="button" data-bodytype="${t}" aria-pressed="${(p.bodyType||'average')===t}">${BODY_LABELS[i]}</button>`).join('');
-}
-
-// Patch into studioDone & openStudio
-const _origOpenStudio = openStudio;
-function openStudio(id){
-  _origOpenStudio(id);
-  setTimeout(renderBodyTypeUI, 20);
-}
-const _origAfterStudio = afterStudio;
-function afterStudio(){
-  _origAfterStudio();
-  afterStudio3D();
-}
-
-// Body type click handler
-document.getElementById('studioOv').addEventListener('click', e=>{
-  const btn = e.target.closest('[data-bodytype]'); if(!btn) return;
-  const p = S.people.find(x=>x.id===editId); if(!p) return;
-  p.bodyType = btn.dataset.bodytype;
-  document.querySelectorAll('#pBodyType .btype').forEach(b=>b.setAttribute('aria-pressed', String(b.dataset.bodytype===p.bodyType)));
-  save(); stop3D('studioPreview3d'); buildStudio3D();
-});
-// Height input handler
-document.getElementById('studioOv').addEventListener('input', e=>{
-  if(e.target.id!=='pHeight') return;
-  const p = S.people.find(x=>x.id===editId); if(!p) return;
-  p.height = e.target.value.trim(); save();
-});
-
-// 3D preview in studio
-function buildStudio3D(){
-  const p = S.people.find(x=>x.id===editId); if(!p) return;
-  const wrap = document.getElementById('studioPreview'); if(!wrap) return;
-  if(!wrap.querySelector('#studioPreview3d')){
-    const cv = document.createElement('canvas'); cv.id='studioPreview3d'; cv.style.cssText='width:100%;height:280px;border-radius:16px;display:block';
-    // Prepend 3D canvas before existing avatar
-    wrap.prepend(cv);
-  }
-  stop3D('studioPreview3d');
-  build3DAvatar('studioPreview3d', p, 220, 280);
-}
-
-// Patch renderStudio to also show 3D in studio
-const _origRenderStudio = renderStudio;
-function renderStudio(){
-  _origRenderStudio();
-  renderBodyTypeUI();
-  if(window.THREE) setTimeout(buildStudio3D, 30);
-}
+/* ---- live camera scan ---- */
 
 /* ================= LIVE CAMERA SCAN ================= */
 let _liveCamStream = null;
@@ -2162,12 +2036,8 @@ document.querySelectorAll('.overlay').forEach(ov=>{
   });
 });
 
-// Migrate existing people to have height+bodyType
-S.people.forEach(p=>{ if(!p.bodyType) p.bodyType='average'; if(!p.height) p.height=''; });
-save();
-
-// Initial 3D render
-if(window.THREE) setTimeout(()=>{ stop3D('av3dCanvas'); render3DAvatar(); }, 400);
+// Migrate people to have bodyType + height
+S.people.forEach(p=>{ if(!p.bodyType) p.bodyType='average'; if(p.height===undefined) p.height=''; }); save();
 
 })();
 </script>
